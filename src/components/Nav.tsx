@@ -36,6 +36,13 @@ export function Nav() {
 
   const closeMenu = () => setMenuOpen(false);
 
+  const openNovaOnTransacoes = pathname.startsWith("/transacoes");
+
+  const handleNovaOnTransacoes = () => {
+    closeMenu();
+    window.dispatchEvent(new Event("finance-app:nova-transacao"));
+  };
+
   return (
     <>
       <nav className="sticky top-0 z-50 glass border-b border-slate-700/50 pt-[env(safe-area-inset-top)]">
@@ -59,19 +66,28 @@ export function Nav() {
                     const isActive =
                       pathname === href ||
                       (href !== "/" && pathname.startsWith(href));
+                    const className = `flex items-center gap-2 px-2 tablet:px-3 py-2 rounded-lg text-sm font-medium transition-colors shrink-0 ${
+                      isActive
+                        ? "bg-brand-500/20 text-brand-400"
+                        : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50"
+                    }`;
                     return (
                       <li key={href}>
-                        <Link
-                          href={href}
-                          className={`flex items-center gap-2 px-2 tablet:px-3 py-2 rounded-lg text-sm font-medium transition-colors shrink-0 ${
-                            isActive
-                              ? "bg-brand-500/20 text-brand-400"
-                              : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50"
-                          }`}
-                        >
-                          <Icon size={18} className="shrink-0" />
-                          {label}
-                        </Link>
+                        {href === "/" && openNovaOnTransacoes ? (
+                          <button
+                            type="button"
+                            onClick={handleNovaOnTransacoes}
+                            className={className}
+                          >
+                            <Icon size={18} className="shrink-0" />
+                            {label}
+                          </button>
+                        ) : (
+                          <Link href={href} className={className}>
+                            <Icon size={18} className="shrink-0" />
+                            {label}
+                          </Link>
+                        )}
                       </li>
                     );
                   })}
@@ -150,20 +166,28 @@ export function Nav() {
               const isActive =
                 pathname === href ||
                 (href !== "/" && pathname.startsWith(href));
+              const className = `flex items-center gap-3 w-full px-4 py-3 rounded-xl text-base font-medium transition-colors min-h-[48px] ${
+                isActive
+                  ? "bg-brand-500/20 text-brand-400"
+                  : "text-slate-300 hover:bg-slate-800/50 active:bg-slate-800"
+              }`;
               return (
                 <li key={href}>
-                  <Link
-                    href={href}
-                    onClick={closeMenu}
-                    className={`flex items-center gap-3 w-full px-4 py-3 rounded-xl text-base font-medium transition-colors min-h-[48px] ${
-                      isActive
-                        ? "bg-brand-500/20 text-brand-400"
-                        : "text-slate-300 hover:bg-slate-800/50 active:bg-slate-800"
-                    }`}
-                  >
-                    <Icon size={22} className="shrink-0" />
-                    {label}
-                  </Link>
+                  {href === "/" && openNovaOnTransacoes ? (
+                    <button
+                      type="button"
+                      onClick={handleNovaOnTransacoes}
+                      className={className}
+                    >
+                      <Icon size={22} className="shrink-0" />
+                      {label}
+                    </button>
+                  ) : (
+                    <Link href={href} onClick={closeMenu} className={className}>
+                      <Icon size={22} className="shrink-0" />
+                      {label}
+                    </Link>
+                  )}
                 </li>
               );
             })}

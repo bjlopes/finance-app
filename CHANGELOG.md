@@ -27,6 +27,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Transações: Nova sempre disponível**
+  - Botão flutuante permanece visível ao rolar a lista
+  - Criar ou cancelar uma transação preserva filtros e a posição da conferência
+  - Na aba Transações, Nova da navegação abre o formulário sem sair da lista
+
 - **Insights financeiros**
   - Nova aba com custo de vida típico por mediana dos últimos seis meses
   - Detecta e remove gastos pontuais/outliers da estimativa (sem removê-los do gasto real)

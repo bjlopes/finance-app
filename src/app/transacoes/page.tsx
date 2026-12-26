@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback, useRef, useEffect } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Plus, Trash2, Pencil, ChevronDown, ChevronRight, Check, Tags, ListFilter, X, ArrowLeftRight } from "lucide-react";
@@ -57,6 +57,11 @@ export default function TransacoesPage() {
   const [parceladasModalOpen, setParceladasModalOpen] = useState(false);
   const [parceladasTab, setParceladasTab] = useState<"ativas" | "encerradas">("ativas");
   const subtagDropdownRef = useRef<HTMLDivElement>(null);
+  const scrollYRef = useRef(0);
+  const scrollAnchorRef = useRef<{ id: string; offset: number } | null>(null);
+  const pendingScrollRestoreRef = useRef(false);
+  const [uiHydrated, setUiHydrated] = useState(false);
+  const [scrollRestoreTick, setScrollRestoreTick] = useState(0);
 
   const RECENT_DAYS = 30;
 
@@ -231,20 +236,192 @@ export default function TransacoesPage() {
 
   const parceladasGruposNaAba = parceladasTab === "ativas" ? parceladasGruposAtivos : parceladasGruposEncerrados;
 
-  const openNewForm = () => {
+  const captureListPosition = useCallback(() => {
+    scrollYRef.current = window.scrollY;
+    const nodes = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-transacao-id]")
+    );
+    const navClearance = 72;
+    for (const node of nodes) {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > navClearance) {
+        const id = node.dataset.transacaoId;
+        scrollAnchorRef.current = id ? { id, offset: rect.top } : null;
+        return;
+      }
+    }
+    scrollAnchorRef.current = null;
+  }, []);
+
+  const restoreScroll = useCallback(() => {
+    const apply = () => {
+      const anchor = scrollAnchorRef.current;
+      if (anchor) {
+        const el = document.querySelector<HTMLElement>(
+          `[data-transacao-id="${anchor.id}"]`
+        );
+        if (el) {
+          const delta = el.getBoundingClientRect().top - anchor.offset;
+          if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+          return;
+        }
+      }
+      window.scrollTo(0, scrollYRef.current);
+    };
+    requestAnimationFrame(() => {
+      requestAnimationFrame(apply);
+    });
+  }, []);
+
+  const openNewForm = useCallback(() => {
+    if (showForm) return;
+    captureListPosition();
     setEditingTransaction(null);
     setShowForm(true);
-  };
+  }, [captureListPosition, showForm]);
 
   const openEditForm = (t: Transacao) => {
+    captureListPosition();
     setEditingTransaction(t);
     setExpandedId(null);
   };
 
   const closeForm = useCallback(() => {
+    pendingScrollRestoreRef.current = true;
     setShowForm(false);
     setEditingTransaction(null);
+    setScrollRestoreTick((n) => n + 1);
   }, []);
+
+  useEffect(() => {
+    if (!showForm) return;
+    const y = scrollYRef.current;
+    const { overflow, position, top, width } = document.body.style;
+    document.body.style.overflow = "hidden";
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${y}px`;
+    document.body.style.width = "100%";
+    return () => {
+      document.body.style.overflow = overflow;
+      document.body.style.position = position;
+      document.body.style.top = top;
+      document.body.style.width = width;
+    };
+  }, [showForm]);
+
+  useEffect(() => {
+    if (loading || showForm || editingTransaction) return;
+    if (!pendingScrollRestoreRef.current) return;
+    pendingScrollRestoreRef.current = false;
+    restoreScroll();
+  }, [loading, showForm, editingTransaction, transacoes, restoreScroll, scrollRestoreTick]);
+
+  useEffect(() => {
+    const onNova = () => openNewForm();
+    window.addEventListener("finance-app:nova-transacao", onNova);
+    return () => window.removeEventListener("finance-app:nova-transacao", onNova);
+  }, [openNewForm]);
+
+  useLayoutEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = sessionStorage.getItem("finance-app-transacoes-ui");
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          showAll?: boolean;
+          searchDesc?: string;
+          filterDataDe?: string;
+          filterDataAte?: string;
+          filterConta?: string | null;
+          filterTagId?: string | null;
+          includeSubtags?: boolean;
+          filterSomenteTransferencias?: boolean;
+          scrollY?: number;
+        };
+        const tagFromUrl = searchParams.get("tag");
+        const contaFromUrl = searchParams.get("conta");
+        const tipoFromUrl = searchParams.get("tipo");
+        if (typeof saved.showAll === "boolean") setShowAll(saved.showAll);
+        if (typeof saved.searchDesc === "string") setSearchDesc(saved.searchDesc);
+        if (typeof saved.filterDataDe === "string") setFilterDataDe(saved.filterDataDe);
+        if (typeof saved.filterDataAte === "string") setFilterDataAte(saved.filterDataAte);
+        if (!contaFromUrl && (saved.filterConta === null || typeof saved.filterConta === "string")) {
+          setFilterConta(saved.filterConta);
+        }
+        if (!tagFromUrl && (saved.filterTagId === null || typeof saved.filterTagId === "string")) {
+          setFilterTagId(saved.filterTagId);
+        }
+        if (typeof saved.includeSubtags === "boolean") setIncludeSubtags(saved.includeSubtags);
+        if (
+          tipoFromUrl !== "transferencias" &&
+          typeof saved.filterSomenteTransferencias === "boolean"
+        ) {
+          setFilterSomenteTransferencias(saved.filterSomenteTransferencias);
+        }
+        if (typeof saved.scrollY === "number") {
+          scrollYRef.current = saved.scrollY;
+          pendingScrollRestoreRef.current = true;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    setUiHydrated(true);
+    setScrollRestoreTick((n) => n + 1);
+    // Restaura só na montagem; URL continua sendo a fonte dos filtros vindos de outras telas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!uiHydrated) return;
+    try {
+      sessionStorage.setItem(
+        "finance-app-transacoes-ui",
+        JSON.stringify({
+          showAll,
+          searchDesc,
+          filterDataDe,
+          filterDataAte,
+          filterConta,
+          filterTagId,
+          includeSubtags,
+          filterSomenteTransferencias,
+          scrollY: scrollYRef.current,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [
+    showAll,
+    searchDesc,
+    filterDataDe,
+    filterDataAte,
+    filterConta,
+    filterTagId,
+    includeSubtags,
+    filterSomenteTransferencias,
+    uiHydrated,
+  ]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      if (!uiHydrated || showForm) return;
+      scrollYRef.current = window.scrollY;
+      try {
+        const raw = sessionStorage.getItem("finance-app-transacoes-ui");
+        const saved = raw ? JSON.parse(raw) : {};
+        sessionStorage.setItem(
+          "finance-app-transacoes-ui",
+          JSON.stringify({ ...saved, scrollY: window.scrollY })
+        );
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [showForm, uiHydrated]);
 
   const handleDelete = (t: Transacao) => {
     let msg: string;
@@ -293,7 +470,7 @@ export default function TransacoesPage() {
   }
 
   return (
-    <div className="space-y-6 min-w-0">
+    <div className="space-y-6 min-w-0 pb-20">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-100">Transações</h1>
@@ -308,6 +485,18 @@ export default function TransacoesPage() {
           Nova
         </button>
       </div>
+
+      {!showForm && !editingTransaction && !bulkEditOpen && !parceladasModalOpen && (
+        <button
+          type="button"
+          onClick={openNewForm}
+          className="fixed z-40 flex items-center justify-center gap-2 rounded-full bg-brand-500 text-white font-medium shadow-lg shadow-black/40 hover:bg-brand-600 active:opacity-90 transition-colors cursor-pointer min-h-[52px] min-w-[52px] px-4 touch-target bottom-[max(1.25rem,env(safe-area-inset-bottom,0px))] right-[max(1.25rem,env(safe-area-inset-right,0px))]"
+          aria-label="Nova transação"
+        >
+          <Plus size={22} />
+          <span className="pr-1">Nova</span>
+        </button>
+      )}
 
       {showForm && !editingTransaction && (
         <div
@@ -570,7 +759,7 @@ export default function TransacoesPage() {
               const isEditing = editingTransaction?.id === t.id;
               if (isEditing) {
                 return (
-                  <li key={t.id} className="p-4">
+                  <li key={t.id} data-transacao-id={t.id} className="p-4">
                     <TransactionForm
                       transaction={t}
                       onSuccess={closeForm}
@@ -590,6 +779,7 @@ export default function TransacoesPage() {
               return (
                 <li
                   key={t.id}
+                  data-transacao-id={t.id}
                   className={`transition-colors ${
                     temComentario ? "cursor-pointer" : ""
                   }`}
